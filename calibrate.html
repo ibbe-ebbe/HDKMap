@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS calibration → geo config</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;color:#1c2733;display:flex;flex-direction:column;height:100vh;height:100dvh}
+#map{flex:1 1 55%;min-height:200px;background:#fff}
+#panel{flex:1 1 45%;overflow:auto;padding:10px 12px;background:#f4f7fa;border-top:1px solid #dbe3ea}
+.row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+input,button{font:inherit;padding:8px 10px;border:1px solid #cbd5df;border-radius:8px;background:#fff;min-width:0}
+input{flex:1 1 90px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:#0e2a47;color:#fff;border-color:#0e2a47}
+small{color:#5b6b7b}
+ol{margin:6px 0;padding-left:20px}
+li{margin:3px 0}
+pre{background:#fff;border:1px solid #dbe3ea;border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;font-size:12.5px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <div class="row">
+    <input id="cUrl" value="tiles/{z}/{x}/{y}.jpg"><input id="cW" type="number" value="47016"><input id="cH" type="number" value="31080"><input id="cN" type="number" value="8"><button id="apply">Apply</button>
+  </div>
+  <small>1) Tap a spot on the map you can also find on Google Maps (road corners, mosque, runway end). 2) Paste its coordinates (right-click / long-press in Google Maps and copy "6.6225, 73.0702"). Use 4 or more spots spread across the map.</small>
+  <div class="row" style="margin-top:8px">
+    <input id="ll" placeholder="lat, lon  e.g. 6.6225, 73.0702">
+    <button class="pri" id="add">Add point</button>
+    <button id="undo">Undo</button>
+  </div>
+  <small id="hint">Tap the map first.</small>
+  <ol id="pts"></ol>
+  <button class="pri" id="fit">Calculate</button>
+  <pre id="out">Result appears here. Copy it into the geo: line in index.html.</pre>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let C, tile, pending = null, pts = [];
+const map = L.map('map', {crs: L.CRS.Simple, minZoom: 0, zoomSnap: .25, attributionControl: false});
+const layer = L.layerGroup().addTo(map);
+function setup(){
+  C = {url: $('cUrl').value.trim(), w: +$('cW').value, h: +$('cH').value, native: +$('cN').value};
+  if (tile) map.removeLayer(tile);
+  map.setMaxZoom(C.native + 1);
+  const sw = map.unproject([0, C.h], C.native), ne = map.unproject([C.w, 0], C.native);
+  tile = L.tileLayer(C.url, {tileSize: 256, minZoom: 0, maxZoom: C.native + 1, maxNativeZoom: C.native, noWrap: true, bounds: L.latLngBounds(sw, ne)}).addTo(map);
+  map.fitBounds([sw, ne]); draw();
+}
+map.on('click', e => {
+  const p = map.project(e.latlng, C.native);
+  if (p.x < 0 || p.y < 0 || p.x > C.w || p.y > C.h) return;
+  pending = [p.x, p.y]; $('hint').textContent = 'Spot chosen. Now paste its lat, lon and press Add point.'; draw();
+});
+function draw(){
+  layer.clearLayers();
+  pts.forEach((q, i) => L.circleMarker(map.unproject([q.u, q.v], C.native), {radius: 6, color: '#fff', weight: 2, fillColor: '#15807c', fillOpacity: 1}).bindTooltip(String(i + 1), {permanent: true, direction: 'top', offset: [0, -6]}).addTo(layer));
+  if (pending) L.circleMarker(map.unproject(pending, C.native), {radius: 7, color: '#fff', weight: 2, fillColor: '#b06a14', fillOpacity: 1}).addTo(layer);
+  $('pts').innerHTML = pts.map(q => `<li>${q.lat.toFixed(6)}, ${q.lon.toFixed(6)}</li>`).join('');
+}
+$('add').onclick = () => {
+  const m = $('ll').value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if (!pending) return alert('Tap the map first.');
+  if (!m) return alert('Paste coordinates like 6.6225, 73.0702');
+  pts.push({u: pending[0], v: pending[1], lat: +m[1], lon: +m[2]}); pending = null; $('ll').value = ''; $('hint').textContent = 'Added. Tap the map for the next spot.'; draw();
+};
+$('undo').onclick = () => { pts.pop(); draw(); };
+$('apply').onclick = setup;
+
+// solve u = a*dx + b*dy + tx ;  v = b*dx - a*dy + ty   (least squares, 4 unknowns)
+function solve(A, y){
+  const n = 4, M = Array.from({length: n}, () => Array(n + 1).fill(0));
+  A.forEach((r, k) => { for (let i = 0; i < n; i++){ for (let j = 0; j < n; j++) M[i][j] += r[i] * r[j]; M[i][n] += r[i] * y[k]; } });
+  for (let i = 0; i < n; i++){
+    let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[p][i])) p = r;
+    [M[i], M[p]] = [M[p], M[i]];
+    for (let r = 0; r < n; r++) if (r !== i){ const f = M[r][i] / M[i][i]; for (let c = i; c <= n; c++) M[r][c] -= f * M[i][c]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+$('fit').onclick = () => {
+  if (pts.length < 3) return alert('Add at least 3 points (4+ is better).');
+  const lat0 = pts.reduce((s, q) => s + q.lat, 0) / pts.length, lon0 = pts.reduce((s, q) => s + q.lon, 0) / pts.length;
+  const my = 110574, mx = 111320 * Math.cos(lat0 * Math.PI / 180);
+  const A = [], y = [];
+  pts.forEach(q => {
+    const dx = (q.lon - lon0) * mx, dy = (q.lat - lat0) * my;
+    A.push([dx, dy, 1, 0]); y.push(q.u);      // unknowns: a, b, tx, ty
+    A.push([-dy, dx, 0, 1]); y.push(q.v);
+  });
+  const [a, b, tx, ty] = solve(A, y), s = Math.hypot(a, b);
+  let res = pts.map((q, i) => {
+    const dx = (q.lon - lon0) * mx, dy = (q.lat - lat0) * my;
+    return Math.hypot(a * dx + b * dy + tx - q.u, b * dx - a * dy + ty - q.v) / s;
+  });
+  $('out').textContent =
+`geo: { lat0: ${lat0.toFixed(6)}, lon0: ${lon0.toFixed(6)}, mx: ${mx.toFixed(3)}, my: ${my.toFixed(1)},
+       a: ${a.toFixed(10)}, b: ${b.toFixed(10)}, tx: ${tx.toFixed(4)}, ty: ${ty.toFixed(4)} }
+
+Error per point (metres): ${res.map(r => r.toFixed(1)).join(', ')}
+Average: ${(res.reduce((x, z) => x + z, 0) / res.length).toFixed(1)} m  (under ~15 m is good; if one point is far off, undo it or re-tap it)`;
+};
+setup();
+</script>
+</body>
+</html>

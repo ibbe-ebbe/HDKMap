@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map place picker → data.json</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;color:#1c2733;display:flex;flex-direction:column;height:100vh;height:100dvh}
+#map{flex:1 1 55%;min-height:200px;background:#fff}
+#panel{flex:1 1 45%;overflow:auto;padding:10px 12px;background:#f4f7fa;border-top:1px solid #dbe3ea}
+.row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+input,select,button{font:inherit;padding:8px 10px;border:1px solid #cbd5df;border-radius:8px;background:#fff;min-width:0}
+input{flex:1 1 120px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:#0e2a47;color:#fff;border-color:#0e2a47}
+button.bad{color:#b02a2a}
+.dv{direction:rtl;font-size:17px}
+small{color:#5b6b7b}
+details{margin-bottom:8px}
+summary{cursor:pointer;font-weight:600}
+#list{list-style:none;margin:8px 0 0;padding:0}
+#list li{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #e3e9ef}
+#list li span{flex:1;cursor:pointer}
+.t{font-size:11px;font-weight:700;background:#e3f1f0;color:#15807c;border-radius:5px;padding:2px 6px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <details>
+    <summary>Map setup (tiles)</summary>
+    <div class="row">
+      <input id="cUrl" value="tiles/{z}/{x}/{y}.jpg" title="Tile URL">
+      <input id="cW" type="number" value="47016" title="Image width px">
+      <input id="cH" type="number" value="31080" title="Image height px">
+      <input id="cN" type="number" value="8" title="Native zoom">
+      <button id="apply">Apply</button>
+    </div>
+    <small>URL, image width, image height, max native zoom level. Keep this file next to the tiles folder.</small>
+  </details>
+
+  <div class="row">
+    <input id="en" placeholder="English name (Rose Villa)">
+    <input id="dv" class="dv" placeholder="ދިވެހި ނަން">
+  </div>
+  <div class="row">
+    <select id="type">
+      <option value="h">House</option>
+      <option value="r">Road</option>
+      <option value="l">Place / landmark</option>
+      <option value="p">Plot</option>
+    </select>
+    <input id="plot" placeholder="Plot no. (houses only)">
+  </div>
+  <div class="row">
+    <button class="pri" id="save">Save place</button>
+    <button id="undo">Undo point</button>
+    <button id="clear">Clear points</button>
+    <small id="cnt" style="align-self:center">Tap the map to add a point (roads: tap several).</small>
+  </div>
+  <div class="row">
+    <button class="pri" id="export">Download data.json</button>
+    <button id="import">Load data.json…</button>
+    <input id="file" type="file" accept=".json" hidden>
+  </div>
+  <small id="total"></small>
+  <ul id="list"></ul>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let C = {}, data = [], draft = [], tile = null, draftLayer = L.layerGroup(), savedLayer = L.layerGroup();
+
+// same normaliser as the search page, so keys always match
+function normLatin(s){
+  s = s.toLowerCase().replace(/[^a-z0-9]/g,'');
+  for (const [a,b] of [['dh','d'],['lh','l'],['sh','s'],['th','t'],['kh','k'],['gh','g'],['aa','a'],['ee','i'],['oo','u'],['ey','e'],['oa','o']]) s = s.split(a).join(b);
+  return s.replace(/(.)\1+/g,'$1').replace(/y/g,'i').replace(/w/g,'v').replace(/(.)\1+/g,'$1');
+}
+
+const map = L.map('map', {crs: L.CRS.Simple, minZoom: 0, zoomSnap: .25, attributionControl: false});
+draftLayer.addTo(map); savedLayer.addTo(map);
+
+function setup(){
+  C = {url: $('cUrl').value.trim(), w: +$('cW').value, h: +$('cH').value, native: +$('cN').value};
+  if (tile) map.removeLayer(tile);
+  map.setMaxZoom(C.native + 1);
+  const sw = map.unproject([0, C.h], C.native), ne = map.unproject([C.w, 0], C.native);
+  tile = L.tileLayer(C.url, {tileSize: 256, minZoom: 0, maxZoom: C.native + 1, maxNativeZoom: C.native, noWrap: true, bounds: L.latLngBounds(sw, ne)}).addTo(map);
+  map.fitBounds([sw, ne]);
+  drawSaved();
+}
+const toNorm = ll => { const p = map.project(ll, C.native); return [p.x / C.w, p.y / C.h]; };
+const toLL = n => map.unproject([n[0] * C.w, n[1] * C.h], C.native);
+
+map.on('click', e => {
+  const n = toNorm(e.latlng);
+  if (n[0] < 0 || n[0] > 1 || n[1] < 0 || n[1] > 1) return;
+  draft.push(n); drawDraft();
+});
+function drawDraft(){
+  draftLayer.clearLayers();
+  draft.forEach((n, i) => L.circleMarker(toLL(n), {radius: 7, color: '#fff', weight: 2, fillColor: '#b06a14', fillOpacity: 1}).bindTooltip(String(i + 1), {permanent: true, direction: 'top', offset: [0, -6]}).addTo(draftLayer));
+  $('cnt').textContent = draft.length ? draft.length + ' point' + (draft.length > 1 ? 's' : '') : 'Tap the map to add a point (roads: tap several).';
+}
+function drawSaved(){
+  savedLayer.clearLayers();
+  data.forEach(x => x.p.forEach(n => L.circleMarker(toLL(n), {radius: 4, color: '#fff', weight: 1, fillColor: '#15807c', fillOpacity: .9}).bindTooltip(x.e).addTo(savedLayer)));
+}
+function renderList(){
+  $('total').textContent = data.length + ' places saved (kept in this browser until you download)';
+  $('list').innerHTML = '';
+  data.slice().reverse().forEach(x => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span></span><b class="t"></b><button class="bad">✕</button>';
+    li.children[0].textContent = x.e + (x.d ? '  ·  ' + x.d : '');
+    li.children[1].textContent = x.t.toUpperCase() + ' ×' + x.p.length;
+    li.children[0].onclick = () => map.flyTo(toLL(x.p[0]), Math.min(C.native - 1, map.getZoom() + 2));
+    li.children[2].onclick = () => { data.splice(data.indexOf(x), 1); persist(); };
+    $('list').appendChild(li);
+  });
+}
+function persist(){
+  try { localStorage.setItem('picker-data', JSON.stringify(data)); } catch (e) {}
+  drawSaved(); renderList();
+}
+
+$('save').onclick = () => {
+  const e = $('en').value.trim(), d = $('dv').value.trim(), t = $('type').value, pl = $('plot').value.trim().replace(/[,\s]+/g, ' ');
+  if (!e) return alert('Enter an English name.');
+  if (!draft.length) return alert('Tap the map to place at least one point.');
+  const o = {e, d, t, k: normLatin(e), p: draft.map(n => [+n[0].toFixed(5), +n[1].toFixed(5)])};
+  if (pl && t === 'h') o.pl = pl;
+  data.push(o); draft = []; drawDraft();
+  ['en', 'dv', 'plot'].forEach(i => $(i).value = '');
+  persist();
+};
+$('undo').onclick = () => { draft.pop(); drawDraft(); };
+$('clear').onclick = () => { draft = []; drawDraft(); };
+$('apply').onclick = setup;
+$('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: 'application/json'}));
+  a.download = 'data.json'; a.click();
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d)) throw 0;
+    data = data.concat(d); persist();
+  } catch (err) { alert('That is not a valid data.json.'); }
+  e.target.value = '';
+};
+
+try { data = JSON.parse(localStorage.getItem('picker-data') || '[]'); } catch (e) { data = []; }
+setup(); renderList();
+</script>
+</body>
+</html>

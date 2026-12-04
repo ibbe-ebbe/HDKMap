@@ -1,1 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>City Map Search</title>
+<meta name="theme-color" content="#0e2a47">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Noto+Sans+Thaana:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+<style>
+:root{--navy:#0e2a47;--navy-deep:#091e34;--teal:#15807c;--teal-soft:#e3f1f0;--amber:#b06a14;--amber-soft:#f7ecda;--ink:#1c2733;--muted:#5b6b7b;--line:#dbe3ea;
+--th:'Noto Sans Thaana','Faruma','MV Faseyha',sans-serif;--en:'Public Sans','Noto Sans Thaana',system-ui,sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:var(--en);color:var(--ink);overflow:hidden}
+.thaana{font-family:var(--th);direction:rtl;unicode-bidi:isolate}
+#map{position:fixed;inset:0;background:#fff;z-index:1}
+.leaflet-container{font-family:var(--en)}
 
+/* top bar */
+.topbar{position:fixed;top:0;left:0;right:0;z-index:1000;background:linear-gradient(160deg,var(--navy),var(--navy-deep));color:#fff;display:flex;align-items:center;gap:11px;padding:9px 14px;padding-top:calc(9px + env(safe-area-inset-top));box-shadow:0 2px 14px rgba(9,30,52,.3)}
+.crest{width:36px;height:36px;border-radius:50%;flex:none;background:linear-gradient(150deg,#fff,#cfe6e4);display:flex;align-items:center;justify-content:center}
+.tb-names{flex:1;min-width:0;line-height:1.25}
+.tb-names .thaana{font-size:15px;font-weight:700;text-align:left}
+.tb-names .latin{font-size:10px;letter-spacing:.14em;text-transform:uppercase;opacity:.75;font-weight:600}
+
+/* search */
+.search-wrap{position:fixed;top:62px;top:calc(62px + env(safe-area-inset-top));left:12px;z-index:1001;width:min(400px,calc(100vw - 24px))}
+.search-card{background:#fff;border-radius:13px;box-shadow:0 10px 34px rgba(9,30,52,.22),0 2px 8px rgba(9,30,52,.1);overflow:hidden}
+.search-row{position:relative;border-bottom:1px solid var(--line)}
+.search-row svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+#q{width:100%;font-size:16.5px;padding:13px 42px 13px 44px;border:none;outline:none;font-family:var(--en);color:var(--ink);background:transparent}
+#q.thaana-input{font-family:var(--th);direction:rtl;font-size:18px;padding:13px 44px 13px 42px}
+#q::placeholder{color:#9aa8b5;font-size:14px}
+#q::-webkit-search-cancel-button,#q::-webkit-search-decoration{-webkit-appearance:none;display:none}
+#clear{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:none;background:#eef2f5;color:var(--muted);width:26px;height:26px;border-radius:50%;cursor:pointer;font-size:14px;display:none}
+.chips{display:flex;gap:6px;padding:9px 12px;flex-wrap:wrap}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;font-family:var(--en);display:flex;align-items:center;gap:5px}
+.chip .thaana{font-size:12.5px}
+.chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.list-head{padding:7px 14px 2px;font-size:11.5px;color:var(--muted);display:none;justify-content:space-between}
+#list{list-style:none;max-height:min(46vh,380px);overflow-y:auto;display:none;overscroll-behavior:contain}
+#list li{padding:10px 14px;border-top:1px solid #f0f3f6;cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px 12px;align-items:center}
+#list li:hover{background:var(--teal-soft)}
+#list li .en-name{font-size:14.5px;font-weight:600;grid-column:1}
+#list li .dv-name{font-family:var(--th);font-size:16.5px;font-weight:600;color:var(--navy);direction:rtl;grid-column:1}
+#list li .tag{grid-column:2;grid-row:1 / span 2;font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.tag.h{background:var(--teal-soft);color:var(--teal)}
+.tag.r{background:var(--amber-soft);color:var(--amber)}
+.tag.l{background:#e8edf4;color:var(--navy)}
+.tag.p{background:#fde8e8;color:#b02a2a}
+#list li.more-row{color:var(--teal);font-weight:600;font-size:13px;display:block;text-align:center}
+.empty-msg{padding:16px 14px;display:none;color:var(--muted);font-size:13.5px;text-align:center}
+.empty-msg .thaana{display:block;font-size:15px;color:var(--ink);font-weight:600;margin-bottom:2px}
+mark{background:#ffe9a8;color:inherit;border-radius:2px;padding:0 1px}
+
+/* pins + popup */
+.pin{position:relative;width:30px;height:30px}
+.pin::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;background:var(--teal);border:1.5px solid rgba(255,255,255,.5);transform:translate(-50%,-50%);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.pin::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 0 rgba(21,128,124,.55);animation:pulse 1.6s ease-out infinite}
+.pin.r::before{background:var(--amber)}
+.pin.r::after{animation:pulseR 1.6s ease-out infinite}
+@keyframes pulse{to{box-shadow:0 0 0 22px rgba(21,128,124,0)}}
+@keyframes pulseR{to{box-shadow:0 0 0 22px rgba(176,106,20,0)}}
+@media (prefers-reduced-motion:reduce){.pin::after,.user-dot::after{animation:none}}
+.leaflet-popup-content-wrapper{border-radius:11px;box-shadow:0 8px 26px rgba(9,30,52,.3)}
+.leaflet-popup-content{margin:13px 16px;font-family:var(--en)}
+.pp .dv{font-family:var(--th);direction:rtl;font-size:20px;font-weight:700;color:var(--navy);text-align:center}
+.pp .en{font-size:14.5px;font-weight:600;text-align:center;margin-top:2px}
+.pp .ty{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:center;margin-top:5px}
+.pp .links{display:flex;gap:8px;justify-content:center;margin-top:9px}
+.pp .links a{font-size:11.5px;font-weight:600;color:var(--teal);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:4px 11px;white-space:nowrap}
+
+/* map controls */
+.leaflet-top.leaflet-left{top:auto;bottom:24px;bottom:calc(24px + env(safe-area-inset-bottom))}
+.leaflet-bar{border:1px solid var(--line);border-radius:999px;box-shadow:0 2px 10px rgba(14,42,71,.14)}
+.leaflet-bar a{width:30px;height:30px;line-height:30px;background:rgba(255,255,255,.75);backdrop-filter:blur(3px);color:var(--navy);border-bottom:1px solid var(--line)}
+.leaflet-bar a:first-child{border-top-left-radius:999px;border-top-right-radius:999px}
+.leaflet-bar a:last-child{border-bottom:none;border-bottom-left-radius:999px;border-bottom-right-radius:999px}
+.site-credit{position:fixed;left:50%;bottom:10px;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:10px;padding:9px 16px;background:rgba(255,255,255,.75);backdrop-filter:blur(3px);border:1px solid var(--line);border-radius:999px;box-shadow:0 2px 10px rgba(14,42,71,.14);font-size:11px;color:var(--muted);white-space:nowrap}
+.site-credit .sep{width:1px;height:13px;background:var(--line)}
+.site-credit a{color:var(--navy);text-decoration:none}
+.site-credit a.pow{color:#1a73e8;font-weight:600}
+.compass{position:fixed;left:7px;bottom:92px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:900;cursor:pointer}
+.compass svg{transition:transform .15s}
+.locate-btn{position:fixed;right:10px;bottom:24px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:1100;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(91,107,123,.25);background:rgba(255,255,255,.75);backdrop-filter:blur(3px);border-radius:50%;color:var(--muted);cursor:pointer}
+.locate-btn.on{color:#1a73e8}
+.locate-btn.searching{animation:locpulse 1s infinite}
+@keyframes locpulse{50%{opacity:.35}}
+.dist-chip{position:fixed;left:50%;bottom:46px;bottom:calc(46px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1000;display:none;background:var(--navy);color:#fff;font-size:12.5px;font-weight:600;padding:7px 14px;border-radius:999px;box-shadow:0 3px 12px rgba(9,30,52,.3);white-space:nowrap}
+.dist-chip .arr{display:inline-block;margin-right:7px;width:13px;height:13px;vertical-align:-2px;fill:#7fd4ff;transition:transform .25s ease-out}
+.user-dot{position:relative;width:30px;height:30px}
+.user-dot::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;background:#1a73e8;border:1.5px solid rgba(255,255,255,.5);transform:translate(-50%,-50%);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.user-dot::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 0 rgba(26,115,232,.55);animation:pulseU 1.6s ease-out infinite}
+@keyframes pulseU{to{box-shadow:0 0 0 22px rgba(26,115,232,0)}}
+
+/* modal */
+.modal-back{position:fixed;inset:0;z-index:1200;background:rgba(9,30,52,.45);backdrop-filter:blur(2px);display:none;align-items:center;justify-content:center;padding:16px}
+.modal-back.open{display:flex}
+.modal{background:#fff;border-radius:18px;box-shadow:0 18px 50px rgba(9,30,52,.35);width:min(520px,100%);max-height:92vh;overflow:auto;padding:22px 22px 18px}
+.m-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.m-head h2{font-size:18px;font-weight:700}
+.m-close{flex:none;border:0;background:#f4f7fa;width:32px;height:32px;border-radius:50%;font-size:16px;color:var(--muted);cursor:pointer}
+.m-chart{margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:4px 16px}
+.m-row{display:grid;grid-template-columns:118px 1fr;gap:12px;align-items:baseline;padding:11px 0;border-bottom:1px solid #f4f7fa}
+.m-row:last-child{border-bottom:0}
+.m-row dt{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.m-row dd{font-size:13.5px;line-height:1.45}
+.m-row a{color:var(--navy)}
+.m-btn{margin-top:12px;display:flex;align-items:center;justify-content:center;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer;text-decoration:none}
+@media (max-width:560px){
+  .tb-names .thaana{font-size:13.5px}
+  .search-wrap{left:8px;width:calc(100vw - 16px);top:58px;top:calc(58px + env(safe-area-inset-top))}
+  #list{max-height:38vh}
+  .site-credit{font-size:10px;gap:8px;padding:6px 13px}
+  .m-row{grid-template-columns:1fr;gap:2px}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="crest"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0e2a47" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg></div>
+  <div class="tb-names"><div class="thaana" id="tbDv"></div><div class="latin" id="tbEn"></div></div>
+</div>
+
+<div class="search-wrap">
+  <div class="search-card">
+    <div class="search-row">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search house / road…  ގޭގެ ނުވަތަ މަގުގެ ނަން" aria-label="Search">
+      <button id="clear" aria-label="Clear search">✕</button>
+    </div>
+    <div class="chips" role="group" aria-label="Filter by type">
+      <button class="chip" data-f="all" aria-pressed="true">All <span class="thaana">ހުރިހާ</span></button>
+      <button class="chip" data-f="h" aria-pressed="false">Houses <span class="thaana">ގޭގެ</span></button>
+      <button class="chip" data-f="r" aria-pressed="false">Roads <span class="thaana">މަގުތައް</span></button>
+      <button class="chip" data-f="l" aria-pressed="false">Places <span class="thaana">ތަންތަން</span></button>
+    </div>
+    <div class="list-head" id="listHead"></div>
+    <ul id="list" role="listbox"></ul>
+    <div class="empty-msg" id="emptyMsg"><span class="thaana">އެ ނަމެއް މެޕުން ނުފެނުނު</span>No matching name found — check the spelling.</div>
+  </div>
+</div>
+
+<div id="map" aria-label="Map"></div>
+
+<div class="site-credit"><a href="#" id="infoLink">Map Info</a><span class="sep"></span><span id="creditTx"></span></div>
+
+<div class="compass" id="compassEl" role="button" aria-label="Compass - tap to reset rotation" title="Tap to reset rotation">
+  <svg width="52" height="44" viewBox="0 0 52 44">
+    <circle cx="20" cy="22" r="13" fill="rgba(255,255,255,.75)" stroke="#5b6b7b" stroke-width="1"/>
+    <line x1="20" y1="4" x2="20" y2="40" stroke="#5b6b7b" stroke-width=".7"/>
+    <line x1="2" y1="22" x2="38" y2="22" stroke="#5b6b7b" stroke-width=".7"/>
+    <polygon points="34,22 12,14 19.5,22" fill="#0e2a47"/>
+    <polygon points="34,22 12,30 19.5,22" fill="#5b6b7b" opacity=".45"/>
+    <text x="38" y="27" font-family="inherit" font-size="13" font-weight="700" fill="#1c2733">N</text>
+  </svg>
+</div>
+
+<button class="locate-btn" id="locateBtn" aria-label="Show my location">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="7.5"/><line x1="12" y1="1.5" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22.5"/><line x1="1.5" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22.5" y2="12"/></svg>
+</button>
+<div class="dist-chip" id="distChip"></div>
+
+<div class="modal-back" id="mi">
+  <div class="modal" role="dialog" aria-label="Map information">
+    <div class="m-head"><h2>Map Information</h2><button class="m-close" id="miClose" aria-label="Close">&#x2715;</button></div>
+    <dl class="m-chart" id="miRows"></dl>
+    <a class="m-btn" id="miPdf" href="map.pdf" download hidden>Download Map (PDF)</a>
+    <button class="m-btn" id="miInstall">Install app</button>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   CONFIG — edit this block for your own map. Nothing else needs changing.
+   ===================================================================== */
+const CONFIG = {
+  titleEn: 'My City · House & Road Map Search',
+  titleDv: 'ސިޓީ މެޕް — ގޭގެއާއި މަގުތަކުގެ މެޕް',
+  credit: { text: 'Project by', name: 'Your name', url: '' },   // url optional
+  info: [                                                       // rows in the Map Info window
+    ['Title', 'My City Map'],
+    ['Published by', 'Your organisation'],
+    ['Updated', '01 January 2027']
+  ],
+  hasPdf: false,                                                // true if you add map.pdf next to index.html
+
+  // Your map image, cut into tiles. w/h = full image size in pixels,
+  // native = highest zoom folder number inside tiles/.
+  tiles: { url: 'tiles/{z}/{x}/{y}.jpg', w: 47016, h: 31080, native: 8 },
+
+  // Real-world position (for the blue GPS dot, distance, Google Maps links).
+  // Make your own numbers with calibrate.html. Set to null to turn GPS features off.
+  // These example numbers are for the Kulhudhuffushi City map image.
+  geo: { lat0: 6.6308, lon0: 73.0678, mx: 110575.362, my: 110574.0,
+         a: 0.0819162528, b: 15.9035682624, tx: 37734.7698432, ty: 12947.6410704 }
+};
+/* ===================================================================== */
+
+const TILES = CONFIG.tiles, GEO = CONFIG.geo;
+const $ = id => document.getElementById(id);
+document.title = CONFIG.titleEn;
+$('tbDv').textContent = CONFIG.titleDv; $('tbEn').textContent = CONFIG.titleEn;
+$('creditTx').innerHTML = esc(CONFIG.credit.text) + ' ' + (CONFIG.credit.url ? `<a class="pow" href="${esc(CONFIG.credit.url)}" target="_blank" rel="noopener">${esc(CONFIG.credit.name)}</a>` : `<b>${esc(CONFIG.credit.name)}</b>`);
+$('miRows').innerHTML = CONFIG.info.map(r => `<div class="m-row"><dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd></div>`).join('');
+$('miPdf').hidden = !CONFIG.hasPdf;
+if (!GEO) $('locateBtn').style.display = 'none';
+
+let DATA = [];
+
+/* ---------- map ---------- */
+const map = L.map('map', {crs: L.CRS.Simple, minZoom: 0, maxZoom: TILES.native + 1, zoomSnap: 0.25, attributionControl: false,
+  rotate: true, touchRotate: true, shiftKeyRotate: true, rotateControl: false, bearing: 0});
+const sw = map.unproject([0, TILES.h], TILES.native), ne = map.unproject([TILES.w, 0], TILES.native);
+const bounds = L.latLngBounds(sw, ne);
+L.tileLayer(TILES.url, {tileSize: 256, minZoom: 0, maxZoom: TILES.native + 1, maxNativeZoom: TILES.native, noWrap: true, bounds}).addTo(map);
+if (innerWidth <= 560){
+  const top = document.querySelector('.search-card').getBoundingClientRect().bottom;
+  const bot = innerHeight - document.querySelector('.site-credit').getBoundingClientRect().top;
+  map.fitBounds(bounds, {paddingTopLeft: [8, top + 8], paddingBottomRight: [8, bot + 8]});
+} else map.fitBounds(bounds);
+const padY = innerWidth <= 560 ? 1.2 : 0.25, dLat = (ne.lat - sw.lat) * padY, dLng = (ne.lng - sw.lng) * 0.25;
+map.setMaxBounds([[sw.lat - dLat, sw.lng - dLng], [ne.lat + dLat, ne.lng + dLng]]);
+
+const compassSvg = document.querySelector('#compassEl svg');
+map.on('rotate', () => { compassSvg.style.transform = `rotate(${map.getBearing()}deg)`; });
+$('compassEl').onclick = () => map.setBearing(0);
+const toLatLng = p => map.unproject([p[0] * TILES.w, p[1] * TILES.h], TILES.native);
+
+/* ---------- search ---------- */
+function normLatin(s){
+  s = s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const [a, b] of [['dh','d'],['lh','l'],['sh','s'],['th','t'],['kh','k'],['gh','g'],['aa','a'],['ee','i'],['oo','u'],['ey','e'],['oa','o']]) s = s.split(a).join(b);
+  return s.replace(/(.)\1+/g, '$1').replace(/y/g, 'i').replace(/w/g, 'v').replace(/(.)\1+/g, '$1');
+}
+const isThaana = s => /[\u0780-\u07BF]/.test(s);
+const stripDv = s => s.replace(/[\s\u200f\u200e]/g, '');
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const LABEL = {h: ['House', 'ގެ'], r: ['Road', 'މަގު'], l: ['Landmark', 'ބިނާ'], p: ['Plot', 'ގޯތި']};
+
+const elQ = $('q'), elList = $('list'), elHead = $('listHead'), elEmpty = $('emptyMsg'), elClear = $('clear');
+let filter = 'all', results = [], shown = 30, markers = [];
+
+function plotRank(x, num){
+  if (x.t === 'p' && x.e.replace(/\D/g, '') === num) return 2;
+  if (x.pl && x.pl.split(' ').indexOf(num) >= 0) return 1;
+  return 0;
+}
+function search(){
+  const raw = elQ.value.trim();
+  elQ.classList.toggle('thaana-input', isThaana(raw));
+  elClear.style.display = raw ? 'block' : 'none';
+  if (!raw){
+    results = filter === 'all' ? [] : DATA.filter(x => x.t === filter).slice().sort((a, b) => a.e.localeCompare(b.e));
+    shown = 30; renderList(''); return;
+  }
+  let rows = filter === 'all' ? DATA : DATA.filter(x => x.t === filter);
+  if (isThaana(raw)){
+    const q = stripDv(raw);
+    rows = rows.filter(x => x.d && stripDv(x.d).includes(q));
+  } else {
+    const words = raw.split(/\s+/).map(normLatin).filter(Boolean);
+    if (words.length) rows = rows.filter(x => words.every(w => x.k.includes(w) || (x.pl && x.pl.includes(w))));
+  }
+  if (/^\d+$/.test(raw)) rows = rows.slice().sort((a, b) => plotRank(b, raw) - plotRank(a, raw));
+  results = rows; shown = 30; renderList(raw);
+}
+function renderList(raw){
+  const has = elQ.value.trim().length > 0 || (filter !== 'all' && results.length > 0);
+  elList.style.display = has && results.length ? 'block' : 'none';
+  elHead.style.display = has && results.length ? 'flex' : 'none';
+  elEmpty.style.display = has && !results.length ? 'block' : 'none';
+  if (!has){ elList.innerHTML = ''; return; }
+  elHead.innerHTML = `<span><strong>${results.length}</strong> found</span><span class="thaana">ފެނުނީ ${results.length} ނަން</span>`;
+  const r = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  elList.innerHTML = results.slice(0, shown).map((x, i) => {
+    let en = esc(x.e), dv = esc(x.d);
+    if (r && !isThaana(raw)) en = en.replace(new RegExp('(' + r + ')', 'i'), '<mark>$1</mark>');
+    if (r && isThaana(raw)) dv = dv.replace(new RegExp('(' + r + ')'), '<mark>$1</mark>');
+    return `<li role="option" data-i="${i}" tabindex="0"><span class="en-name">${en}</span>${x.d ? `<span class="dv-name">${dv}</span>` : ''}<span class="tag ${x.t}">${LABEL[x.t][0]}</span></li>`;
+  }).join('') + (results.length > shown ? `<li class="more-row" data-more="1">Show more · އިތުރަށް</li>` : '');
+}
+function clearMarkers(){ markers.forEach(m => map.removeLayer(m)); markers = []; }
+
+function select(x){
+  clearMarkers();
+  const pts = x.p.map(toLatLng);
+  DEST = {pts, norms: x.p, name: x.e};
+  if (userMarker) updateDist(userMarker.getLatLng());
+  history.replaceState(null, '', '?p=' + encodeURIComponent(x.e));
+  const [le, ld] = LABEL[x.t];
+  pts.forEach((ll, i) => {
+    let gl = '';
+    if (GEO){ const g = normToGeo(x.p[i][0], x.p[i][1]); gl = `<a href="https://www.google.com/maps?q=${g[0].toFixed(6)},${g[1].toFixed(6)}" target="_blank" rel="noopener">Google Maps</a>`; }
+    const popup = `<div class="pp">${x.d ? `<div class="dv">${esc(x.d)}</div>` : ''}<div class="en">${esc(x.e)}</div>
+      <div class="ty">${le} · <span class="thaana">${ld}</span></div>${x.pl ? `<div class="ty">Plot ${esc(x.pl.split(' ').join(', '))}</div>` : ''}
+      <div class="links">${gl}<a href="#" data-share="${encodeURIComponent(x.e)}">Share</a></div></div>`;
+    const m = L.marker(ll, {icon: L.divIcon({className: '', html: `<div class="pin ${x.t}"></div>`, iconSize: [30, 30], iconAnchor: [15, 15]})});
+    m.bindPopup(popup, {offset: [0, -8]}); m.addTo(map); markers.push(m);
+  });
+  if (pts.length === 1){
+    map.flyTo(pts[0], 5, {duration: 0.9});
+    if (innerWidth >= 700) setTimeout(() => markers[0] && markers[0].openPopup(), 950);
+  } else map.flyToBounds(L.latLngBounds(pts).pad(0.3), {duration: 0.9, maxZoom: TILES.native - 1});
+  if (innerWidth < 700){ elList.style.display = 'none'; elHead.style.display = 'none'; }
+}
+
+elList.addEventListener('click', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  if (li.dataset.more){ shown += 30; renderList(elQ.value.trim()); return; }
+  select(results[+li.dataset.i]);
+});
+elList.addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ const li = e.target.closest('li'); if (li && !li.dataset.more) select(results[+li.dataset.i]); }
+});
+let t;
+elQ.addEventListener('input', () => { clearTimeout(t); t = setTimeout(search, 130); });
+elQ.addEventListener('keydown', e => { if (e.key === 'Enter' && results.length) select(results[0]); });
+elClear.addEventListener('click', () => {
+  elQ.value = ''; search(); clearMarkers(); elQ.focus();
+  DEST = null; elDist.style.display = 'none'; history.replaceState(null, '', location.pathname);
+});
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  c.setAttribute('aria-pressed', 'true'); filter = c.dataset.f; search();
+}));
+map.on('click', () => { elList.style.display = 'none'; elHead.style.display = 'none'; elEmpty.style.display = 'none'; });
+
+/* share buttons in popups */
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-share],a[data-share-at]'); if (!a) return;
+  e.preventDefault();
+  const isPlace = !!a.dataset.share;
+  const url = location.origin + location.pathname + (isPlace ? '?p=' + a.dataset.share : '?at=' + a.dataset.shareAt);
+  const title = (isPlace ? decodeURIComponent(a.dataset.share) : 'Pinned spot') + ' — ' + CONFIG.titleEn;
+  if (navigator.share) navigator.share({title, url}).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => { a.textContent = 'Link copied!'; setTimeout(() => { a.textContent = 'Share'; }, 1400); });
+  else prompt('Copy this link:', url);
+});
+
+/* ---------- real-world position (GPS) ---------- */
+// u,v = pixels on the full image;  dx,dy = metres east / north of (lat0,lon0)
+//   u = a*dx + b*dy + tx      v = b*dx - a*dy + ty
+function geoToNorm(lat, lon){
+  const dx = (lon - GEO.lon0) * GEO.mx, dy = (lat - GEO.lat0) * GEO.my;
+  return [(GEO.a * dx + GEO.b * dy + GEO.tx) / TILES.w, (GEO.b * dx - GEO.a * dy + GEO.ty) / TILES.h];
+}
+function normToGeo(nx, ny){
+  const U = nx * TILES.w - GEO.tx, V = ny * TILES.h - GEO.ty, s = GEO.a * GEO.a + GEO.b * GEO.b;
+  const dx = (GEO.a * U + GEO.b * V) / s, dy = (GEO.b * U - GEO.a * V) / s;
+  return [GEO.lat0 + dy / GEO.my, GEO.lon0 + dx / GEO.mx];
+}
+const PXM = GEO ? Math.sqrt(GEO.a * GEO.a + GEO.b * GEO.b) : 1;   // image pixels per metre
+
+const elLoc = $('locateBtn'), elDist = $('distChip');
+let watchId = null, userMarker = null, DEST = null, outsideWarned = false, lastUserGeo = null, heading = null, lastChipAt = 0;
+const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(2) + ' km';
+function geoBearing(lat1, lon1, lat2, lon2){
+  const r = Math.PI / 180, y = Math.sin((lon2 - lon1) * r) * Math.cos(lat2 * r);
+  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lon2 - lon1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+function updateDist(ll){
+  if (!DEST || !GEO){ elDist.style.display = 'none'; return; }
+  const now = Date.now(); if (now - lastChipAt < 150) return; lastChipAt = now;
+  const pu = map.project(ll, TILES.native); let best = Infinity, bi = 0;
+  DEST.pts.forEach((p, i) => { const d = pu.distanceTo(map.project(p, TILES.native)); if (d < best){ best = d; bi = i; } });
+  const m = best / PXM; let arrow = '';
+  if (heading !== null && lastUserGeo && m >= 25){
+    const dg = normToGeo(DEST.norms[bi][0], DEST.norms[bi][1]);
+    const rot = (geoBearing(lastUserGeo[0], lastUserGeo[1], dg[0], dg[1]) - heading + 360) % 360;
+    arrow = `<svg class="arr" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${rot.toFixed(0)}deg)"><path d="M12 2 L20 12 L14 12 L14 22 L10 22 L10 12 L4 12 Z"/></svg>`;
+  }
+  elDist.innerHTML = arrow + (m < 25 ? 'You are at ' + esc(DEST.name) : '&approx; ' + fmtDist(m) + ' to ' + esc(DEST.name));
+  elDist.style.display = 'block';
+}
+function onOrient(e){
+  if (typeof e.webkitCompassHeading === 'number') heading = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha !== null) heading = (360 - e.alpha) % 360;
+  else return;
+  if (userMarker) updateDist(userMarker.getLatLng());
+}
+let compassStarted = false;
+function startCompass(){
+  if (compassStarted) return; compassStarted = true;
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission){
+    DeviceOrientationEvent.requestPermission().then(s => { if (s === 'granted') addEventListener('deviceorientation', onOrient); }).catch(() => {});
+  } else if ('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute', onOrient);
+  else addEventListener('deviceorientation', onOrient);
+}
+function stopLocate(){
+  if (watchId !== null){ navigator.geolocation.clearWatch(watchId); watchId = null; }
+  if (userMarker){ map.removeLayer(userMarker); userMarker = null; }
+  elLoc.classList.remove('on', 'searching'); elDist.style.display = 'none';
+}
+function onPos(pos){
+  elLoc.classList.remove('searching'); elLoc.classList.add('on');
+  lastUserGeo = [pos.coords.latitude, pos.coords.longitude];
+  const n = geoToNorm(lastUserGeo[0], lastUserGeo[1]);
+  if (n[0] < -0.05 || n[0] > 1.05 || n[1] < -0.05 || n[1] > 1.05){
+    if (!outsideWarned){ outsideWarned = true; alert('You appear to be outside the map area.'); } return;
+  }
+  const ll = toLatLng(n);
+  if (!userMarker){
+    userMarker = L.marker(ll, {zIndexOffset: 1000, interactive: false, icon: L.divIcon({className: '', html: '<div class="user-dot"></div>', iconSize: [30, 30], iconAnchor: [15, 15]})}).addTo(map);
+    map.flyTo(ll, Math.max(map.getZoom(), 5), {duration: .8});
+  } else userMarker.setLatLng(ll);
+  updateDist(ll);
+}
+function onPosErr(e){
+  stopLocate();
+  alert(e.code === 1 ? 'Location permission was denied. Please allow location access and try again.' : 'Could not get your location. Make sure GPS is on and try again outdoors.');
+}
+elLoc.addEventListener('click', () => {
+  if (watchId !== null){ stopLocate(); return; }
+  if (!navigator.geolocation){ alert('Location is not supported by this browser.'); return; }
+  elLoc.classList.add('searching'); startCompass();
+  watchId = navigator.geolocation.watchPosition(onPos, onPosErr, {enableHighAccuracy: true, maximumAge: 3000, timeout: 20000});
+});
+
+/* ---------- long-press / right-click: pin any spot ---------- */
+let spotMarker = null;
+function dropSpot(ll){
+  const pt = map.project(ll, TILES.native), nx = pt.x / TILES.w, ny = pt.y / TILES.h;
+  if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+  let at = '', links = '';
+  if (GEO){
+    const g = normToGeo(nx, ny); at = g[0].toFixed(6) + ',' + g[1].toFixed(6);
+    links = `<a href="https://www.google.com/maps?q=${at}" target="_blank" rel="noopener">Google Maps</a><a href="#" data-share-at="${at}">Share</a>`;
+  }
+  if (spotMarker) map.removeLayer(spotMarker);
+  spotMarker = L.marker(ll, {icon: L.divIcon({className: '', html: '<div class="pin"></div>', iconSize: [30, 30], iconAnchor: [15, 15]})});
+  spotMarker.bindPopup(`<div class="pp"><div class="en">Pinned spot</div>${at ? `<div class="ty">${at}</div>` : ''}<div class="links">${links}</div></div>`, {offset: [0, -8]});
+  spotMarker.addTo(map).openPopup();
+  spotMarker.on('popupclose', () => { if (spotMarker){ map.removeLayer(spotMarker); spotMarker = null; } });
+}
+map.on('contextmenu', e => dropSpot(e.latlng));
+
+/* ---------- shared links: ?p=Name  and  ?at=lat,lon ---------- */
+function applyDeepLink(){
+  const q = new URLSearchParams(location.search), pname = q.get('p');
+  if (pname){
+    const x = DATA.find(d => d.e.toLowerCase() === pname.toLowerCase());
+    if (x){ elQ.value = x.e; search(); select(x); }
+    return;
+  }
+  const at = (q.get('at') || '').match(/^(-?[\d.]+),(-?[\d.]+)$/);
+  if (at && GEO){
+    const n = geoToNorm(parseFloat(at[1]), parseFloat(at[2]));
+    if (n[0] >= 0 && n[0] <= 1 && n[1] >= 0 && n[1] <= 1){ const ll = toLatLng(n); map.flyTo(ll, 6, {duration: .9}); dropSpot(ll); }
+  }
+}
+
+/* ---------- Map Info + install ---------- */
+const mi = $('mi');
+$('infoLink').onclick = e => { e.preventDefault(); mi.classList.add('open'); };
+$('miClose').onclick = () => mi.classList.remove('open');
+mi.onclick = e => { if (e.target === mi) mi.classList.remove('open'); };
+addEventListener('keydown', e => { if (e.key === 'Escape') mi.classList.remove('open'); });
+let instEvt = null;
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEvt = e; });
+if (isInstalled()) $('miInstall').style.display = 'none';
+$('miInstall').onclick = () => {
+  mi.classList.remove('open');
+  if (instEvt){ instEvt.prompt(); instEvt = null; return; }
+  const ua = navigator.userAgent;
+  alert(/iPhone|iPad|iPod/.test(ua) ? 'Tap the Share button, then "Add to Home Screen".' : /Android/.test(ua) ? 'Open the browser menu ⋮ and tap "Install app" or "Add to Home screen".' : 'Click the install icon at the right end of the address bar.');
+};
+
+/* ---------- load data, then offline support ---------- */
+fetch('data.json').then(r => r.json()).then(d => { DATA = d; applyDeepLink(); })
+  .catch(() => alert('Could not load map data. Check your connection and reload.'));
+
+if ('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(() => {
+    const prefetch = () => {
+      if (!navigator.serviceWorker.controller) return;
+      const urls = [];
+      for (let z = 0; z <= Math.min(3, TILES.native); z++){
+        const s = Math.pow(2, TILES.native - z), nx = Math.ceil(TILES.w / s / 256), ny = Math.ceil(TILES.h / s / 256);
+        for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) urls.push(TILES.url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      }
+      navigator.serviceWorker.controller.postMessage({type: 'prefetch', urls});
+    };
+    if (navigator.serviceWorker.controller) prefetch();
+    else navigator.serviceWorker.addEventListener('controllerchange', prefetch, {once: true});
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
