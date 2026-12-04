@@ -1,0 +1,21 @@
+name: Make tiles
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils libvips-tools
+      - run: |
+          pdftoppm -r 864 -x 1590 -y 1248 -W 11754 -H 7770 -png -singlefile map.pdf full
+          rm -rf tiles
+          vips dzsave full.png tiles --layout google --suffix '.jpg[Q=82]' --tile-size 256
+          rm full.png
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add tiles
+          git commit -m "Add map tiles"
+          git push
