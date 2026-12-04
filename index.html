@@ -196,13 +196,13 @@ const CONFIG = {
 
   // Your map image, cut into tiles. w/h = full image size in pixels,
   // native = highest zoom folder number inside tiles/.
-  tiles: { url: 'tiles/{z}/{x}/{y}.jpg', w: 47016, h: 31080, native: 8 },
+  tiles: { url: 'tiles/{z}/{y}/{x}.jpg', w: 11754, h: 7770, native: 6 },
 
   // Real-world position (for the blue GPS dot, distance, Google Maps links).
   // Make your own numbers with calibrate.html. Set to null to turn GPS features off.
-  // These example numbers are for the Kulhudhuffushi City map image.
+  // These numbers match the 11754 x 7770 tiles made from map.pdf.
   geo: { lat0: 6.6308, lon0: 73.0678, mx: 110575.362, my: 110574.0,
-         a: 0.0819162528, b: 15.9035682624, tx: 37734.7698432, ty: 12947.6410704 }
+         a: 0.0204790632, b: 3.9758920656, tx: 9433.6924608, ty: 3236.9102676 }
 };
 /* ===================================================================== */
 
